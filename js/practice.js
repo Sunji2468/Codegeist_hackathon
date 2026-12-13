@@ -118,7 +118,7 @@ export function initPractice({ tracker, thumbs }) {
       return false;
     };
     if (!c.entry) {                                            // housing: set it down near its seat
-      if (pos.distanceTo(new V3(...c.as)) > SLOT_R) return;
+      if (pos.distanceTo(new V3(...c.as)) > SLOT_R) { toast(`Drag the ${partName(id)} onto the bench outline to place it.`, 'info'); return; }
       if (wrongOrder()) return;
       if (guided && !oriented(id)) { mistakes.push({ type: 'orientation', part: id }); hints++; toast(`Almost. The ${partName(id)} faces the wrong way. Rotate it (R or twist your wrist).`, 'bad'); return; }
       seat(id); return;
@@ -165,6 +165,11 @@ export function initPractice({ tracker, thumbs }) {
     onHover: id => { hover = id; paintHighlights(); },
   });
   const onTwist = (id, da) => { twist = da * 2; viewer.setPart(id, null, rot[id] + twist); };
+  // A second-hand wave reports an angular rate (radians/second); applied each tick scaled by dt,
+  // the same way the keyboard camera rig applies its own per-second rates.
+  let orbitRate = 0;
+  const onOrbit = rate => { orbitRate = rate; };
+  viewer.onTick(dt => { if (orbitRate) { viewer.orbit(orbitRate * dt, 0); orbitRate = 0; } });
   attachCameraRig(viewer, $('pViewCube'), { active: () => active });
 
   function reset() {
@@ -201,12 +206,12 @@ export function initPractice({ tracker, thumbs }) {
   // ---------- Mode toggles
   $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.v; [...$('modeSeg').children].forEach(x => x.classList.toggle('active', x === b)); paintUI(); };
   $('ctlSeg').onclick = e => { const b = e.target.closest('button'); if (b) setControl(b.dataset.v); };
-  const onHand = handPointer(drag, { cursorEl: $('pCursor'), chipEl: $('pChip'), onTwist, nameOf: partName });
+  const onHand = handPointer(drag, { cursorEl: $('pCursor'), chipEl: $('pChip'), onTwist, onOrbit, nameOf: partName });
   async function setControl(v) {
     [...$('ctlSeg').children].forEach(x => x.classList.toggle('active', x.dataset.v === v));
     if (v === 'mouse') { stopCam(); return; }
     $('pChip').textContent = 'Loading hand tracking…';
-    try { await tracker.start($('pVideo'), $('pOverlay'), onHand); $('pCamPh').hidden = true; $('pDot').classList.remove('off'); }
+    try { await tracker.start($('pVideo'), $('pOverlay'), onHand, { twoHands: true }); $('pCamPh').hidden = true; $('pDot').classList.remove('off'); }
     catch (err) { toast('Camera or hand tracking failed. Using mouse instead.', 'bad'); $('pChip').textContent = 'Camera unavailable'; setControl('mouse'); }
   }
   function stopCam() {

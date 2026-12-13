@@ -67,10 +67,13 @@ export function attachDrag(viewer, { canDrag = () => true, onTap, onGrab, onMove
 // fixed angle captured at grab time), so a wrist twist of more than 180 degrees keeps growing smoothly
 // instead of snapping backward once it crosses the +/-pi boundary. `onTwist` receives the running total
 // for the current grab (dead zone applied once, at the start, not re-subtracted every frame).
-export function handPointer(drag, { cursorEl, chipEl, onTwist, nameOf = x => x, graceMs = 800, tolerance = 0.16, now = () => performance.now() }) {
+// `onOrbit` receives a signed angular speed (radians/second) from a second hand waving left/right in
+// front of the camera. It is only invoked while the first hand is not pinching, so waving to look
+// around never fights with a part that is being carried.
+export function handPointer(drag, { cursorEl, chipEl, onTwist, onOrbit, nameOf = x => x, graceMs = 800, tolerance = 0.16, waveGain = 2.2, waveDead = 0.15, now = () => performance.now() }) {
   let pinching = false, prevAngle = 0, accum = 0, lostAt = null;
   const DEAD = 0.15;                                   // radians of wrist movement ignored (hand tremor) before rotation starts
-  return f => {
+  return (f, sec) => {
     if (!f) {
       if (!pinching) { cursorEl.hidden = true; chipEl.textContent = 'No hand detected'; return; }
       if (lostAt === null) lostAt = now();
@@ -95,7 +98,14 @@ export function handPointer(drag, { cursorEl, chipEl, onTwist, nameOf = x => x, 
       }
     } else if (pinching) { pinching = false; drag.up(); }
     else drag.move(ndc, { tolerance });
-    chipEl.textContent = f.pinch ? (drag.grabbed ? `Pinch · Grabbing ${nameOf(drag.grabbed)}` : 'Pinch')
+
+    let waving = false;
+    if (sec && !f.pinch) {
+      const v = Math.abs(sec.vx) < waveDead ? 0 : sec.vx - Math.sign(sec.vx) * waveDead;
+      if (v !== 0) { onOrbit?.(-v * waveGain); waving = true; }
+    }
+    chipEl.textContent = waving ? 'Second hand · Orbiting view'
+      : f.pinch ? (drag.grabbed ? `Pinch · Grabbing ${nameOf(drag.grabbed)}` : 'Pinch')
       : ({ point: 'Point · Select', open: 'Open hand · Released' }[f.gesture] || 'Hand detected');
   };
 }

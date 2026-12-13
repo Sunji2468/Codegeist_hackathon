@@ -355,6 +355,46 @@ check('Shake: held part jitters ≥2.5x less with the filter', filtRun.holdJitte
   P.onHand(frameAt(from, { pinch: false })); await sleep(100);
 }
 
+{ // second-hand wave orbits the camera, independent of a part held in the first hand
+  P.reset(); P.setMode('guided');
+  const az = () => Math.atan2(v.camera.position.z, v.camera.position.x - v.controls.target.x);
+  const waveAt = x => ({ x, vx: 0 });                                      // position only; vx computed via two calls
+  // a hand at rest (no secondary hand) must not move the camera on its own
+  const az0 = az();
+  for (let i = 0; i < 10; i++) P.onHand(frameAt(pos('housing'), { pinch: false }));          // no second argument at all
+  await sleep(50);
+  check('Wave: a single tracked hand with no second hand does not orbit the camera', Math.abs(az() - az0) < 0.01, `Δaz=${(az() - az0).toFixed(3)}`);
+
+  // now drive the wave gesture directly: steadily increasing x on the "second hand" => a rightward wave
+  const before = az();
+  for (let i = 0; i < 10; i++) { P.onHand(frameAt(pos('housing'), { pinch: false }), { x: 0.3 + i * 0.04, vx: 1.2 }); await sleep(20); }
+  await sleep(50);
+  const after1 = az();
+  check('Wave: a steady rightward wave from the second hand orbits the camera', Math.abs(after1 - before) > 0.05, `Δaz=${(after1 - before).toFixed(3)}`);
+
+  // waving the other way reverses the direction
+  for (let i = 0; i < 10; i++) { P.onHand(frameAt(pos('housing'), { pinch: false }), { x: 0.7 - i * 0.04, vx: -1.2 }); await sleep(20); }
+  await sleep(50);
+  const after2 = az();
+  check('Wave: waving the other way reverses the orbit direction', (after2 - after1) * (after1 - before) < 0, `first Δaz=${(after1 - before).toFixed(3)} second Δaz=${(after2 - after1).toFixed(3)}`);
+
+  // a held part must not be dropped or moved by the second-hand wave
+  P.reset(); P.setMode('guided');
+  const g = pos('housing'), q = new v.THREE.Vector3(g.x, g.y, g.z).project(v.camera);
+  const primaryPinch = { cx: (q.x + 1) / 2, cy: (1 - q.y) / 2, pinch: true, gesture: 'pinch', angle: 0 };
+  P.onHand({ ...primaryPinch, pinch: false, gesture: 'open' }); P.onHand(primaryPinch);
+  const heldBefore = drag.grabbed, posBefore = pos('housing').clone();
+  for (let i = 0; i < 10; i++) P.onHand(primaryPinch, { x: 0.3 + i * 0.04, vx: 1.2 });
+  check('Wave: a second-hand wave does not interrupt a part held by the first hand', drag.grabbed === heldBefore && pos('housing').distanceTo(posBefore) < 0.01, `grabbed before=${heldBefore} after=${drag.grabbed}`);
+  P.onHand({ ...primaryPinch, pinch: false, gesture: 'open' }); await sleep(50);
+
+  // tiny, jittery hand movement (below the dead zone) must not drift the camera
+  P.reset(); P.setMode('guided');
+  const az3 = az();
+  for (let i = 0; i < 20; i++) P.onHand(frameAt(pos('housing'), { pinch: false }), { x: 0.5 + (i % 2 ? 0.01 : -0.01), vx: (i % 2 ? 1 : -1) * 0.05 });
+  check('Wave: jitter below the dead zone does not drift the camera', Math.abs(az() - az3) < 0.02, `Δaz=${(az() - az3).toFixed(3)}`);
+}
+
 { const r = await carry('key', true); s = state();
   check('Hand: key placed into the keyway slot', r.grabbed && s.placed.includes('key') && atSlot('key'), JSON.stringify({ placed: s.placed, mistakes: s.mistakes.map(m => m.type) })); }
 { const r = await carry('gear', true, { twistTo: 1.0 }); s = state();
