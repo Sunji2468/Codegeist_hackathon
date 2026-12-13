@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillForge · Learn by doing</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="brand" data-view="home"><span class="logo" data-icon="logo" data-icon-size="24"></span><b>SKILLFORGE</b></button>
+  <nav class="pills">
+    <button data-view="studio"><span data-icon="studio" data-icon-size="16"></span>Training Studio</button>
+    <button data-view="learn"><span data-icon="learn" data-icon-size="16"></span>Learn</button>
+    <button data-view="practice"><span data-icon="practice" data-icon-size="16"></span>Practice Lab</button>
+  </nav>
+  <div class="top-right"><span class="help" title="Help" data-icon="help" data-icon-size="16"></span><span class="avatar">S</span></div>
+</header>
+
+<div class="body">
+  <aside class="sidebar">
+    <button data-view="home"><span data-icon="home" data-icon-size="16"></span>Home</button>
+    <button data-view="studio"><span data-icon="studio" data-icon-size="16"></span>Training Studio</button>
+    <button data-view="learn"><span data-icon="learn" data-icon-size="16"></span>Learn</button>
+    <button data-view="practice"><span data-icon="practice" data-icon-size="16"></span>Practice Lab</button>
+    <div class="side-note">Built for Atlassian Forge<br><small>Demo build: Confluence and Rovo are simulated.</small></div>
+  </aside>
+
+  <main>
+    <div class="banner" id="glBanner" hidden>3D could not start. Check that WebGL is enabled in this browser.</div>
+
+    <!-- HOME -->
+    <section class="view" id="view-home">
+      <div class="hero card">
+        <h1>Don't just read it. Don't just watch it. <em>Do it.</em></h1>
+        <p>SkillForge turns approved Confluence procedures into interactive 3D lessons that employees learn and practise with their hands.</p>
+      </div>
+      <div class="cards3">
+        <div class="card"><h3>1. Training Studio</h3><p>Trainer builds a 3D lesson from an approved Confluence document and demonstrates how parts move.</p><button class="primary" data-view="studio">Open Studio</button></div>
+        <div class="card"><h3>2. Learn</h3><p>Employee follows a guided 3D lesson, inspects parts and asks Rovo why a step is required.</p><button class="primary" data-view="learn">Start lesson</button></div>
+        <div class="card"><h3>3. Practice Lab</h3><p>Employee assembles the gearbox with a mouse or webcam hand gestures. The result is checked against expert rules.</p><button class="primary" data-view="practice">Start practice</button></div>
+      </div>
+    </section>
+
+    <!-- TRAINING STUDIO -->
+    <section class="view" id="view-studio">
+      <div class="titlebar">
+        <div>
+          <small>Create lesson</small>
+          <h1>Gearbox assembly</h1>
+          <div class="src"><span data-icon="confluence" data-icon-size="14"></span>From Confluence
+            <select id="docSelect"><option>Gearbox assembly (approved, v3)</option><option disabled>Pump maintenance (draft, not approved)</option></select>
+            <button id="extractBtn">Extract steps</button>
+          </div>
+        </div>
+        <div class="title-actions"><span class="badge" id="studioBadge">Draft</span><button class="primary" id="publishBtn"><span data-icon="publish" data-icon-size="16"></span>Publish lesson</button></div>
+      </div>
+      <div class="grid">
+        <div class="col">
+          <div class="viewport card" id="studioViewport">
+            <div class="rec-banner" id="recBanner" hidden><span data-icon="record" data-icon-size="12"></span>Recording. Grab a part (pinch or drag) and move it to its place, then release.</div>
+            <div class="hand-cursor" id="studioCursor" hidden></div>
+            <div class="toast" id="studioToast" hidden></div>
+          </div>
+          <div class="transport card">
+            <button class="round primary" id="studioPlay" data-icon="play" data-icon-size="16"></button>
+            <span id="studioTime">0:00</span>
+            <div class="thumbs" id="studioThumbs"></div>
+            <span>0:20</span>
+          </div>
+          <div class="card">
+            <h3>Lesson steps</h3>
+            <ol class="steps" id="stepList"><li class="empty">Select the approved document and choose “Extract steps”.</li></ol>
+          </div>
+        </div>
+        <aside class="col">
+          <div class="card">
+            <div class="row"><b>Webcam (Demonstration)</b><span class="dot off" id="studioDot"></span></div>
+            <div class="cam"><video id="studioVideo" muted playsinline hidden></video><canvas id="studioOverlay"></canvas><div class="cam-ph" id="studioCamPh"><span data-icon="camera" data-icon-size="22"></span>Camera off</div><span class="chip" id="studioChip">Idle</span></div>
+            <div class="btnrow"><button class="rec" id="recBtn"><span data-icon="record" data-icon-size="12"></span>Record demonstration</button><button id="studioCamBtn">Start camera</button></div>
+            <small class="hint">Mouse works too: while recording, drag a part.</small>
+          </div>
+          <div class="card">
+            <b>Component library</b>
+            <div class="lib" id="lib"></div>
+            <div class="part-info" id="studioPartInfo"></div>
+          </div>
+          <div class="card">
+            <b><span data-icon="ai" data-icon-size="14"></span>AI assistant <small>(demo parser)</small></b>
+            <form class="cmd" id="cmdForm"><input id="cmdInput" placeholder="e.g. Create a step-by-step assembly lesson from this document."><button class="primary" data-icon="arrowRight" data-icon-size="16"></button></form>
+            <div class="log" id="cmdLog"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- LEARN -->
+    <section class="view" id="view-learn">
+      <div class="titlebar">
+        <div>
+          <h1>Gearbox assembly</h1>
+          <div class="src">Interactive 3D lesson · From Confluence · <a href="#" id="srcLink">Gearbox assembly<span data-icon="external" data-icon-size="12"></span></a> · <span class="badge" id="learnBadge">Draft</span></div>
+        </div>
+        <button class="outline" id="rovoBtn"><span data-icon="ai" data-icon-size="16"></span>Ask Rovo</button>
+      </div>
+      <div class="grid">
+        <div class="col">
+          <div class="viewport card tall" id="learnViewport">
+            <div class="viewcube" id="learnViewCube">
+              <button data-go="front" title="Front"><span data-icon="viewFront" data-icon-size="14"></span>Front</button>
+              <button data-go="left" title="Left"><span data-icon="viewLeft" data-icon-size="14"></span>Left</button>
+              <button data-go="right" title="Right"><span data-icon="viewRight" data-icon-size="14"></span>Right</button>
+              <button data-go="top" title="Top"><span data-icon="viewTop" data-icon-size="14"></span>Top</button>
+              <button data-go="back" title="Back"><span data-icon="viewBack" data-icon-size="14"></span>Back</button>
+              <button data-go="iso" title="Reset to default angle"><span data-icon="reset" data-icon-size="14"></span>Reset</button>
+            </div>
+            <div class="rovo" id="rovoPanel" hidden>
+              <div class="row"><b><span data-icon="ai" data-icon-size="14"></span>Rovo</b><button class="x" id="rovoClose" data-icon="close" data-icon-size="14"></button></div>
+              <div class="suggest" id="rovoSuggest"></div>
+              <form class="cmd" id="rovoForm"><input id="rovoInput" placeholder="Why is this step required?"><button class="primary">Ask</button></form>
+              <div class="answer" id="rovoOut"></div>
+              <small class="hint">Demo: answers come from the lesson's approved text. The live Rovo agent is not connected.</small>
+            </div>
+          </div>
+          <div class="player card">
+            <button class="round primary" id="learnPlay" data-icon="play" data-icon-size="16"></button>
+            <span id="learnTime">0:00 / 0:20</span>
+            <input type="range" id="learnSeek" min="0" max="20" step="0.05" value="0">
+            <select id="speedSel"><option value="0.5">0.5×</option><option value="1" selected>1.0×</option><option value="1.5">1.5×</option><option value="2">2.0×</option></select>
+            <button id="resetViewBtn" title="Reset view" data-icon="reset" data-icon-size="16"></button>
+            <button id="fsBtn" title="Full screen" data-icon="fullscreen" data-icon-size="16"></button>
+          </div>
+          <small class="hint">Drag to orbit, scroll to zoom, or use WASD to orbit / Q E to zoom. Click a part to see what it does.</small>
+        </div>
+        <aside class="col">
+          <div class="card">
+            <b id="stepTitle">Step 1 of 5</b>
+            <div class="dots" id="stepDots"></div>
+            <div class="step-thumb"><img id="stepThumb" alt=""></div>
+            <p id="stepText"></p>
+            <p class="cite">Source: <a href="#" id="stepSrc"></a></p>
+            <div class="btnrow"><button id="prevBtn"><span data-icon="arrowLeft" data-icon-size="14"></span>Previous</button><button class="primary" id="nextBtn">Next<span data-icon="arrowRight" data-icon-size="14"></span></button></div>
+          </div>
+          <div class="card part-card" id="learnPartInfo"><small>Select a part in the 3D view to see its purpose and the source instruction.</small></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- PRACTICE LAB -->
+    <section class="view" id="view-practice">
+      <div class="titlebar">
+        <div>
+          <h1>Practice: Gearbox assembly</h1>
+          <small>Assemble the gearbox on your own</small>
+        </div>
+        <div class="progress"><span id="pCount">0 of 5</span><div class="bar"><i id="pBar"></i></div></div>
+      </div>
+      <div class="grid">
+        <div class="col">
+          <div class="viewport card tall" id="practiceViewport">
+            <div class="toast" id="pToast" hidden></div>
+            <div class="hand-cursor" id="pCursor" hidden></div>
+            <div class="viewcube" id="pViewCube">
+              <button data-go="front" title="Front"><span data-icon="viewFront" data-icon-size="14"></span>Front</button>
+              <button data-go="left" title="Left"><span data-icon="viewLeft" data-icon-size="14"></span>Left</button>
+              <button data-go="right" title="Right"><span data-icon="viewRight" data-icon-size="14"></span>Right</button>
+              <button data-go="top" title="Top"><span data-icon="viewTop" data-icon-size="14"></span>Top</button>
+              <button data-go="back" title="Back"><span data-icon="viewBack" data-icon-size="14"></span>Back</button>
+              <button data-go="iso" title="Reset to default angle"><span data-icon="reset" data-icon-size="14"></span>Reset</button>
+            </div>
+          </div>
+          <div class="card tray"><b>Components</b><div class="tray-row" id="tray"></div></div>
+          <small class="hint" id="keysHelp">Camera: right-drag to orbit, middle-drag to pan, scroll to zoom, or use WASD to orbit / Q E to zoom — these work even while you're holding a part. Mouse: left-drag a part to the dotted axis, then slide it in. Bolts tighten in a star pattern (opposite corners first). Keyboard: Tab selects, arrows move, R rotates, Enter drops, 1 to 6 tighten bolts.</small>
+        </div>
+        <aside class="col">
+          <div class="card">
+            <div class="row"><b>Webcam (Hand gestures)</b><span class="dot off" id="pDot"></span></div>
+            <div class="cam"><video id="pVideo" muted playsinline hidden></video><canvas id="pOverlay"></canvas><div class="cam-ph" id="pCamPh"><span data-icon="camera" data-icon-size="22"></span>Camera off</div><span class="chip" id="pChip">Idle</span></div>
+          </div>
+          <div class="card">
+            <b>Control mode</b>
+            <div class="seg" id="ctlSeg"><button class="active" data-v="mouse"><span data-icon="mouse" data-icon-size="14"></span>Mouse</button><button data-v="hand"><span data-icon="hand" data-icon-size="14"></span>Hand gestures</button></div>
+            <b class="sp">Practice mode</b>
+            <div class="seg" id="modeSeg"><button class="active" data-v="guided">Guided</button><button data-v="independent">Independent</button></div>
+            <div class="hintbox" id="hintBox"></div>
+          </div>
+          <div class="card">
+            <b>Gesture mapping</b>
+            <table class="map">
+              <tr><th>Gesture</th><th>Action</th><th>Mouse / keys</th></tr>
+              <tr><td><span data-icon="gesturePoint" data-icon-size="16"></span>Point</td><td>Select part</td><td>Hover / Tab</td></tr>
+              <tr><td><span data-icon="gesturePinch" data-icon-size="16"></span>Pinch</td><td>Grab part</td><td>Press</td></tr>
+              <tr><td><span data-icon="gestureMove" data-icon-size="16"></span>Move hand</td><td>Move part</td><td>Drag / arrows</td></tr>
+              <tr><td><span data-icon="gestureTwist" data-icon-size="16"></span>Twist wrist</td><td>Rotate part</td><td>R</td></tr>
+              <tr><td><span data-icon="gestureOpen" data-icon-size="16"></span>Open</td><td>Release part</td><td>Release / Enter</td></tr>
+            </table>
+          </div>
+          <button class="primary wide" id="finishBtn"><span data-icon="check" data-icon-size="16"></span>Finish practice</button>
+          <button class="wide" id="resetBtn"><span data-icon="undo" data-icon-size="16"></span>Start over</button>
+          <div class="card result" id="resultCard" hidden></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
