@@ -47,10 +47,25 @@
       <div class="titlebar">
         <div>
           <small>Create lesson</small>
-          <h1>Gearbox assembly</h1>
+          <h1 id="studioTitle">Gearbox assembly</h1>
           <div class="src"><span data-icon="confluence" data-icon-size="14"></span>From Confluence
-            <select id="docSelect"><option>Gearbox assembly (approved, v3)</option><option disabled>Pump maintenance (draft, not approved)</option></select>
+            <select id="docSelect">
+              <option value="gearbox">Gearbox assembly</option>
+              <option value="pump">Pump maintenance</option>
+              <option value="conveyor">Conveyor roller replacement</option>
+              <option value="paste">Paste a Confluence document…</option>
+              <option value="live">Fetch by Confluence page ID…</option>
+            </select>
             <button id="extractBtn">Extract steps</button>
+          </div>
+          <div class="confInputs" id="confInputs" hidden>
+            <textarea id="pasteBox" rows="4" placeholder="Paste Confluence storage-format HTML or plain numbered steps here…" hidden></textarea>
+            <div class="liveRow" id="liveRow" hidden>
+              <input id="liveBaseUrl" placeholder="https://yoursite.atlassian.net">
+              <input id="livePageId" placeholder="Page ID">
+              <input id="liveEmail" placeholder="Email (optional)">
+              <input id="liveToken" type="password" placeholder="API token (optional)">
+            </div>
           </div>
         </div>
         <div class="title-actions"><span class="badge" id="studioBadge">Draft</span><button class="primary" id="publishBtn"><span data-icon="publish" data-icon-size="16"></span>Publish lesson</button></div>
@@ -98,7 +113,7 @@
     <section class="view" id="view-learn">
       <div class="titlebar">
         <div>
-          <h1>Gearbox assembly</h1>
+          <h1 id="learnTitle">Gearbox assembly</h1>
           <div class="src">Interactive 3D lesson · From Confluence · <a href="#" id="srcLink">Gearbox assembly<span data-icon="external" data-icon-size="12"></span></a> · <span class="badge" id="learnBadge">Draft</span></div>
         </div>
         <button class="outline" id="rovoBtn"><span data-icon="ai" data-icon-size="16"></span>Ask Rovo</button>
@@ -150,8 +165,8 @@
     <section class="view" id="view-practice">
       <div class="titlebar">
         <div>
-          <h1>Practice: Gearbox assembly</h1>
-          <small>Assemble the gearbox on your own</small>
+          <h1 id="practiceTitle">Practice: Gearbox assembly</h1>
+          <small>Assemble the build on your own</small>
         </div>
         <div class="progress"><span id="pCount">0 of 5</span><div class="bar"><i id="pBar"></i></div></div>
       </div>
@@ -170,7 +185,7 @@
             </div>
           </div>
           <div class="card tray"><b>Components</b><div class="tray-row" id="tray"></div></div>
-          <small class="hint" id="keysHelp">Camera: right-drag to orbit, middle-drag to pan, scroll to zoom, or use WASD to orbit / Q E to zoom — these work even while you're holding a part. With hand gestures on, wave your other (second) hand left or right to orbit the camera while your first hand holds a part. Mouse: left-drag a part to the dotted axis, then slide it in. Bolts tighten in a star pattern (opposite corners first). Keyboard: Tab selects, arrows move, R rotates, Enter drops, 1 to 6 tighten bolts.</small>
+          <small class="hint" id="keysHelp">Camera: right-drag to orbit, middle-drag to pan, scroll to zoom, or use WASD to orbit / Q E to zoom — these work even while you're holding a part. With hand gestures on: pinch to grab a small part, make a fist to grip a larger one, twist your wrist to rotate what you're holding, hold your open hand flat and push it forward to press a part home, twist your open hand near an unfastened bolt to screw it in turn by turn, and wave your other (second) hand left or right to orbit the camera while your first hand holds something. Mouse: left-drag a part to the dotted axis, then slide it in. Fasteners (if any) tighten in a star pattern (opposite corners first) and need a few turns each. Keyboard: Tab selects, arrows move, R rotates, Enter drops, number keys tighten fasteners.</small>
         </div>
         <aside class="col">
           <div class="card">
@@ -189,9 +204,12 @@
             <table class="map">
               <tr><th>Gesture</th><th>Action</th><th>Mouse / keys</th></tr>
               <tr><td><span data-icon="gesturePoint" data-icon-size="16"></span>Point</td><td>Select part</td><td>Hover / Tab</td></tr>
-              <tr><td><span data-icon="gesturePinch" data-icon-size="16"></span>Pinch</td><td>Grab part</td><td>Press</td></tr>
+              <tr><td><span data-icon="gesturePinch" data-icon-size="16"></span>Pinch</td><td>Grab a small part (key, ring, bolt)</td><td>Press</td></tr>
+              <tr><td><span data-icon="gestureFist" data-icon-size="16"></span>Fist</td><td>Grip a larger part (housing, cover)</td><td>Press</td></tr>
               <tr><td><span data-icon="gestureMove" data-icon-size="16"></span>Move hand</td><td>Move part</td><td>Drag / arrows</td></tr>
-              <tr><td><span data-icon="gestureTwist" data-icon-size="16"></span>Twist wrist</td><td>Rotate part</td><td>R</td></tr>
+              <tr><td><span data-icon="gestureTwist" data-icon-size="16"></span>Twist wrist (holding)</td><td>Rotate the held part</td><td>R</td></tr>
+              <tr><td><span data-icon="gestureTwist" data-icon-size="16"></span>Twist wrist (open hand, near a bolt)</td><td>Screw a bolt in, turn by turn</td><td>Click repeatedly / 1–9</td></tr>
+              <tr><td><span data-icon="gesturePush" data-icon-size="16"></span>Push flat hand forward</td><td>Press a part further onto its seat</td><td>Hold the arrow key down</td></tr>
               <tr><td><span data-icon="gestureOpen" data-icon-size="16"></span>Open</td><td>Release part</td><td>Release / Enter</td></tr>
               <tr><td><span data-icon="gestureMove" data-icon-size="16"></span>Wave (2nd hand)</td><td>Orbit camera</td><td>Right-drag / WASD</td></tr>
             </table>

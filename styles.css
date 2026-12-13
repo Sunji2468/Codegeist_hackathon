@@ -56,6 +56,10 @@ button .icon,b .icon,span.help .icon{margin-right:5px}
 .titlebar{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:12px}
 .title-actions{display:flex;gap:10px;align-items:center}
 .src{display:flex;gap:8px;align-items:center;color:var(--muted);margin-top:2px;flex-wrap:wrap}
+.confInputs{margin-top:8px}
+.confInputs textarea{width:100%;font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
+.liveRow{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:6px}
+.liveRow input{width:100%}
 .grid{display:grid;grid-template-columns:1fr 310px;gap:12px}
 .col{display:flex;flex-direction:column;gap:12px;min-width:0}
 .row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
@@ -78,6 +82,7 @@ button .icon,b .icon,span.help .icon{margin-right:5px}
 .viewcube button:last-child{grid-column:1 / -1}
 .hand-cursor{position:absolute;width:26px;height:26px;margin:-13px;border-radius:50%;border:3px solid var(--t1);background:rgba(45,212,191,.35);pointer-events:none;z-index:6}
 .hand-cursor.pinch{background:var(--t1);transform:scale(.8)}
+.hand-cursor.fist{background:var(--t-dark);border-color:var(--t-dark);transform:scale(1.15);border-radius:8px}
 
 .transport,.player{display:flex;align-items:center;gap:10px}
 .thumbs{flex:1;display:flex;gap:6px}

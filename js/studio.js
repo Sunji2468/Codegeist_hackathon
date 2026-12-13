@@ -2,7 +2,7 @@ import { createViewer } from './viewer.js';
 import { attachDrag, handPointer } from './interaction.js';
 import { applyTime, saveLesson, fmt } from './lesson.js';
 import { icon } from './icons.js';
-import { PARTS, PART_IDS, STEPS, STEP_DUR, TOTAL, partName, stepIndexOf } from './data.js';
+import { PARTS, PART_IDS, STEPS, STEP_DUR, TOTAL, DOC_META, loadLessonFromDocument, onLessonChange, partName, stepIndexOf } from './data.js';
 
 const $ = id => document.getElementById(id);
 
@@ -17,9 +17,17 @@ export function initStudio({ tracker, lesson, thumbs }) {
   }
   const setTime = t => { player.time = Math.max(0, Math.min(TOTAL, t)); dirty = true; };
 
-  // ---- Library and timeline thumbnails
-  $('lib').innerHTML = PART_IDS.map(id => `<div data-id="${id}" title="${partName(id)}"><img src="${thumbs[id] || ''}" alt=""><span>${partName(id)}</span></div>`).join('');
-  $('studioThumbs').innerHTML = PART_IDS.map((id, k) => `<div data-k="${k}" title="Step ${k + 1}: ${partName(id)}"><img src="${thumbs[id] || ''}" alt=""></div>`).join('');
+  // ---- Library and timeline thumbnails. Rebuilt whenever the active lesson changes (a new document
+  // was extracted), so the component list and timeline always match the current document's parts.
+  function rebuildLibrary() {
+    $('lib').innerHTML = PART_IDS.map(id => `<div data-id="${id}" title="${partName(id)}"><img src="${thumbs[id] || ''}" alt=""><span>${partName(id)}</span></div>`).join('');
+    $('studioThumbs').innerHTML = PART_IDS.map((id, k) => `<div data-k="${k}" title="Step ${k + 1}: ${partName(id)}"><img src="${thumbs[id] || ''}" alt=""></div>`).join('');
+    shownStep = -1; dirty = true;
+  }
+  rebuildLibrary();
+  // Thumbnails render on the next tick after a document load (the viewer needs a frame to rebuild
+  // its own part meshes first); a small delay keeps this simple without a second event channel.
+  onLessonChange(() => setTimeout(rebuildLibrary, 50));
   $('studioThumbs').onclick = e => { const d = e.target.closest('[data-k]'); if (d) setTime(+d.dataset.k * STEP_DUR); };
   $('lib').onclick = e => { const d = e.target.closest('[data-id]'); if (d) selectPart(d.dataset.id); };
 
@@ -29,26 +37,58 @@ export function initStudio({ tracker, lesson, thumbs }) {
     $('studioPartInfo').innerHTML = `<b>${p.name}</b>: ${p.purpose} <br><small>Step ${i + 1} · ${STEPS[i].src}</small>`;
   }
 
-  // ---- Steps extracted from the approved document (simulated)
+  // ---- Steps extracted from the real document (see data.js/extract.js/library.js). Not simulated:
+  // changing the selected document and re-extracting produces a different step list, part count and
+  // order, because extract.js actually parses the document text each time.
   function renderSteps() {
-    if (!lesson.extracted) { $('stepList').innerHTML = '<li class="empty">Select the approved document and choose “Extract steps”.</li>'; return; }
-    $('stepList').innerHTML = STEPS.map((s, k) => `<li><b>${s.title}</b>
+    if (!lesson.extracted) { $('stepList').innerHTML = '<li class="empty">Choose a document above and select “Extract steps”.</li>'; return; }
+    if (!STEPS.length) { $('stepList').innerHTML = '<li class="empty">No supported components were recognized in this document.</li>'; return; }
+    $('stepList').innerHTML = STEPS.map(s => `<li><b>${s.title}</b>
       <span class="tag">${partName(s.part)}</span>
       ${lesson.paths[s.part] ? '<span class="tag rec">demonstrated motion</span><button data-del="' + s.part + '">Remove</button>' : '<span class="tag">default motion</span>'}
       <small>${s.text} · ${s.src}</small></li>`).join('');
   }
   $('stepList').onclick = e => { const id = e.target.dataset.del; if (id) { delete lesson.paths[id]; saveLesson(lesson); renderSteps(); dirty = true; } };
 
-  function extract() {
-    if (lesson.extracted) { toast('Steps already extracted from this document.'); return; }
-    lesson.extracted = true; saveLesson(lesson);
-    $('stepList').innerHTML = '';
-    STEPS.forEach((s, k) => setTimeout(() => {
-      $('stepList').insertAdjacentHTML('beforeend', `<li><b>${s.title}</b><span class="tag">${partName(s.part)}</span><small>${s.text} · ${s.src}</small></li>`);
-      if (k === STEPS.length - 1) { renderSteps(); toast(`Extracted ${STEPS.length} steps and ${PART_IDS.length} component references.`); }
-    }, k * 350));
+  const docSourceFor = value => {
+    if (value === 'paste') { const html = $('pasteBox').value.trim(); if (!html) throw new Error('Paste a document first.'); return { pasted: html, title: 'Pasted document' }; }
+    if (value === 'live') {
+      const baseUrl = $('liveBaseUrl').value.trim(), pageId = $('livePageId').value.trim();
+      if (!baseUrl || !pageId) throw new Error('Enter a Confluence base URL and page ID first.');
+      return { live: { baseUrl, pageId, email: $('liveEmail').value.trim(), apiToken: $('liveToken').value.trim() } };
+    }
+    return { sample: value };
+  };
+
+  $('docSelect').onchange = () => {
+    const v = $('docSelect').value;
+    $('confInputs').hidden = v !== 'paste' && v !== 'live';
+    $('pasteBox').hidden = v !== 'paste';
+    $('liveRow').hidden = v !== 'live';
+  };
+
+  async function extract() {
+    lesson.extracted = false; lesson.paths = {};
+    try {
+      const source = docSourceFor($('docSelect').value);
+      const result = await loadLessonFromDocument(source);
+      lesson.extracted = true; saveLesson(lesson);
+      renderSteps();
+      toast(`Extracted ${result.stepCount} step${result.stepCount === 1 ? '' : 's'} and ${result.partCount} component${result.partCount === 1 ? '' : 's'} from "${result.title}".`);
+    } catch (e) {
+      toast(e.message || 'Extraction failed.', 'bad');
+      renderSteps();
+    }
   }
   $('extractBtn').onclick = extract;
+  onLessonChange(() => {
+    $('studioTitle').textContent = DOC_META.title;
+    const learnTitle = document.getElementById('learnTitle'); if (learnTitle) learnTitle.textContent = DOC_META.title;
+    const practiceTitle = document.getElementById('practiceTitle'); if (practiceTitle) practiceTitle.textContent = `Practice: ${DOC_META.title}`;
+    const srcLink = document.getElementById('srcLink');
+    if (srcLink) { srcLink.href = DOC_META.url; srcLink.innerHTML = DOC_META.title + icon('external', { size: 12 }); }
+    renderSteps();
+  });
 
   $('publishBtn').onclick = () => {
     if (!lesson.extracted) { toast('Extract the steps before publishing.', 'bad'); return; }

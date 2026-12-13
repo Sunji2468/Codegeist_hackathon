@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
-import { PART_IDS, PARTS, DIM } from './data.js';
+import { PART_IDS, PARTS, DIM, onLessonChange } from './data.js';
 
 const smooth = t => t * t * (3 - 2 * t);
 const metal = (color, rough = 0.35) => new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: rough + 0.1 });
@@ -31,44 +31,45 @@ function gearGeo(depth, teeth = 26, rRoot = 0.84, rTip = 1.0, rHole = 0.36) {
 }
 const cylX = (r, len, seg = 48) => { const g = new THREE.CylinderGeometry(r, r, len, seg); g.rotateZ(Math.PI / 2); return g; };
 
-// Parts are modelled around their own origin. Local +X is the shaft axis. All sizes come from DIM.
+// Parts are modelled around their own origin. Local +X is the shaft axis. All sizes come from DIM[id],
+// which is populated by layout.js from whatever document produced this part. Geometry is keyed by
+// *archetype* (housing/shaft/key/gear/retainer/bearing/cover), not by a fixed part id, so a document
+// that produces e.g. two gears ("gear" and "gear2") or renames things still renders correctly -- this
+// is what lets a different source document change the 3D lesson instead of only relabeling it.
 export function buildPart(id) {
+  const archetype = PARTS[id]?.archetypeId || id;    // fallback keeps old fixed ids (tests, thumbnails) working
   const g = new THREE.Group(); g.userData.partId = id;
   const add = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
   const bolts = (n, r, x, len, mat) => { for (let i = 0; i < n; i++) { const a = i * Math.PI * 2 / n; add(cylX(0.09, len, 16), mat, x, Math.cos(a) * r, Math.sin(a) * r); } };
-  if (id === 'housing') {
-    const d = DIM.housing, m = metal(0x8794a0, 0.42), dark = metal(0x5d666f, 0.4);
+  const d = DIM[id] || {};
+  if (archetype === 'housing') {
+    const m = metal(0x8794a0, 0.42), dark = metal(0x5d666f, 0.4);
     add(ringGeo(d.rOut, d.rBore, d.len), m);
     const fx = -d.len / 2 + d.flangeW / 2;                             // flange on the left (-X) end
     add(ringGeo(d.flangeR, d.rBore, d.flangeW), m, fx);
     add(new THREE.BoxGeometry(d.len, 0.28, 2.6), metal(0x7d8791, 0.5), 0, -d.rOut - 0.08, 0);
     bolts(6, 1.4, -d.len / 2 - 0.04, 0.12, dark);
-  } else if (id === 'shaft') {
-    const d = DIM.shaft;
+  } else if (archetype === 'shaft') {
     add(cylX(d.r, d.len), metal(0xa9b3bc, 0.25));
-    add(cylX(d.collarR, d.collarW), metal(0x929ca6, 0.3), d.collarLocal);   // shoulder collar
+    add(cylX(d.collarR, d.collarW), metal(0x929ca6, 0.3), -d.len / 2 + d.collarW);   // shoulder collar near the left end
     // Keyway: a shallow dark groove along the top of the shaft (visual only, not a boolean cut)
-    const kw = d.keyway;
-    add(new THREE.BoxGeometry(kw.len, kw.h, kw.w * 1.4), metal(0x4b545d, 0.6), kw.x - d.collarLocal, d.r - kw.h / 2 + 0.01, 0);
-  } else if (id === 'key') {
-    const d = DIM.key;
+    add(new THREE.BoxGeometry(d.len * 0.12, d.r * 0.25, d.r * 0.5), metal(0x4b545d, 0.6), -d.len / 2 + d.len * 0.2, d.r - d.r * 0.1, 0);
+  } else if (archetype === 'key') {
     add(new THREE.BoxGeometry(d.len, d.h, d.w), metal(0xc9d0d6, 0.3));
-  } else if (id === 'gear') {
-    const d = DIM.gear, m = metal(0x9ba6b0, 0.3);
+  } else if (archetype === 'gear') {
+    const m = metal(0x9ba6b0, 0.3);
     add(gearGeo(d.bodyW, 26, d.rRoot, d.rTip, d.hole), m);
     add(ringGeo(d.hubR, d.hole, d.hubW), m, -(d.bodyW + d.hubW) / 2);      // hub on the left side
     // Matching keyway groove on the gear's bore, so it visibly needs to line up with the shaft key
     add(new THREE.BoxGeometry(d.hubW + d.bodyW + 0.02, 0.1, 0.16), metal(0x4b545d, 0.6), 0, d.hole - 0.04, 0);
-  } else if (id === 'retainer') {
-    const d = DIM.retainer;
+  } else if (archetype === 'retainer') {
     add(ringGeo(d.rOut, d.rIn, d.w), metal(0x3f464c, 0.55));
-  } else if (id === 'bearing') {
-    const d = DIM.bearing, m = metal(0xb4bcc4, 0.2), rr = (d.rRace + d.rInnerOut) / 2;
+  } else if (archetype === 'bearing') {
+    const m = metal(0xb4bcc4, 0.2), rr = (d.rRace + d.rInnerOut) / 2;
     add(ringGeo(d.rOut, d.rRace, d.w), m);
     add(ringGeo(d.rInnerOut, d.rIn, d.w), m);
     for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; add(new THREE.SphereGeometry((d.rRace - d.rInnerOut) / 2 + 0.002, 16, 12), metal(0xe3e7ea, 0.15), 0, Math.cos(a) * rr, Math.sin(a) * rr); }
-  } else if (id === 'cover') {
-    const d = DIM.cover;
+  } else if (archetype === 'cover') {
     add(ringGeo(d.r, d.hole, d.w), metal(0x8c98a4, 0.4));
   }
   return g;
@@ -112,24 +113,42 @@ export function createViewer(container, { camPos = [3, 4.5, 14.5], target = [1.2
   floor.rotation.x = -Math.PI / 2; floor.position.set(1, -1.56, 0); scene.add(floor);
 
   const parts = new Map();
-  for (const id of PART_IDS) { const g = buildPart(id); g.position.set(...PARTS[id].ex); scene.add(g); parts.set(id, g); }
+  let bolts = [], boltGroup = new THREE.Group(); scene.add(boltGroup);
+  const boltMat = metal(0x4b545d, 0.35);
+  const BOLT_R = 1.1, HOVER = 0.75;
+
+  // Builds the bolt group for the current lesson's fastener count on the current last part.
+  function rebuildBolts() {
+    boltGroup.clear(); bolts = [];
+    const lastId = PART_IDS[PART_IDS.length - 1];
+    const count = DIM[lastId]?.boltCount || 0;
+    const last = DIM[lastId];
+    if (!count || !last) return;
+    const faceX = (last.x ?? 0) + (last.w ?? 0.2) / 2 + 0.035;
+    for (let i = 0; i < count; i++) {
+      const b = new THREE.Group(), a = i * Math.PI * 2 / count;
+      const head = new THREE.Mesh(cylX(0.1, 0.07, 24), boltMat), slot = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.03, 0.14), metal(0x20272d, 0.6)), shank = new THREE.Mesh(cylX(0.045, 0.3, 12), boltMat);
+      shank.position.x = -0.185; slot.position.x = 0.04;
+      b.add(head, slot, shank); b.userData = { bolt: i, faceX, y: Math.cos(a) * BOLT_R, z: Math.sin(a) * BOLT_R };
+      b.visible = false; boltGroup.add(b); bolts.push(b);
+    }
+  }
+
+  // (Re)builds every part mesh from the active lesson. Called once at startup and again whenever a
+  // new document is loaded in Training Studio, so the whole scene reflects the new lesson.
+  function rebuildParts() {
+    for (const g of parts.values()) scene.remove(g);
+    parts.clear();
+    for (const id of PART_IDS) { const g = buildPart(id); g.position.set(...PARTS[id].ex); scene.add(g); parts.set(id, g); }
+    rebuildBolts();
+  }
+  rebuildParts();
+  onLessonChange(rebuildParts);
 
   // Axis guide: shows where a part must be lined up to slide in
   const guide = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-9, 0, 0), new THREE.Vector3(11, 0, 0)]),
     new THREE.LineDashedMaterial({ color: 0x14d8c4, dashSize: 0.3, gapSize: 0.18, transparent: true, opacity: 0.5 }));
   guide.computeLineDistances(); guide.visible = false; scene.add(guide);
-
-  // Six cover bolts that the learner screws in
-  const BOLT_R = 1.1, faceX = DIM.cover.x + DIM.cover.w / 2 + 0.035, HOVER = 0.75;
-  const boltMat = metal(0x4b545d, 0.35);
-  const bolts = [];
-  for (let i = 0; i < 6; i++) {
-    const b = new THREE.Group(), a = i * Math.PI / 3;
-    const head = new THREE.Mesh(cylX(0.1, 0.07, 24), boltMat), slot = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.03, 0.14), metal(0x20272d, 0.6)), shank = new THREE.Mesh(cylX(0.045, 0.3, 12), boltMat);
-    shank.position.x = -0.185; slot.position.x = 0.04; slot.rotation.x = 0;
-    b.add(head, slot, shank); b.userData = { bolt: i, y: Math.cos(a) * BOLT_R, z: Math.sin(a) * BOLT_R };
-    b.visible = false; scene.add(b); bolts.push(b);
-  }
   const raycaster = new THREE.Raycaster();
   let highlights = {}, ghost = null;
   const ticks = [], tweens = [];
@@ -137,7 +156,8 @@ export function createViewer(container, { camPos = [3, 4.5, 14.5], target = [1.2
   arrow.visible = false; scene.add(arrow);
 
   const api = {
-    THREE, scene, camera, renderer, controls, parts, bolts, container,
+    THREE, scene, camera, renderer, controls, parts, container,
+    get bolts() { return bolts; },
     setPart(id, pos, rotY) {
       const g = parts.get(id);
       if (pos) Array.isArray(pos) ? g.position.set(...pos) : g.position.copy(pos);
@@ -157,9 +177,9 @@ export function createViewer(container, { camPos = [3, 4.5, 14.5], target = [1.2
     },
     setGuide(level) { guide.visible = level > 0; guide.material.opacity = level > 1 ? 0.95 : 0.4; },
     showBolts(v) { bolts.forEach(b => b.visible = v); if (v) bolts.forEach((_, i) => api.setBolt(i, 0)); },
-    setBolt(i, p) { const b = bolts[i]; b.position.set(faceX + HOVER * (1 - p), b.userData.y, b.userData.z); b.rotation.x = p * Math.PI * 6; b.visible = true; },
-    // Sequential tightening for lesson playback: p in 0..1 covers all six bolts; null hides them
-    setBolts(p) { if (p === null) { bolts.forEach(b => b.visible = false); return; } bolts.forEach((_, i) => api.setBolt(i, Math.min(1, Math.max(0, p * 6 - i)))); },
+    setBolt(i, p) { const b = bolts[i]; if (!b) return; b.position.set(b.userData.faceX + HOVER * (1 - p), b.userData.y, b.userData.z); b.rotation.x = p * Math.PI * 6; b.visible = true; },
+    // Sequential tightening for lesson playback: p in 0..1 covers every bolt in this lesson; null hides them
+    setBolts(p) { if (p === null) { bolts.forEach(b => b.visible = false); return; } const n = bolts.length || 1; bolts.forEach((_, i) => api.setBolt(i, Math.min(1, Math.max(0, p * n - i)))); },
     pickBolt(ndc, tol = 0.05, onlyIdx = null) {
       scene.updateMatrixWorld(true);
       raycaster.setFromCamera(ndc, camera);
@@ -219,6 +239,10 @@ export function createViewer(container, { camPos = [3, 4.5, 14.5], target = [1.2
     },
     // Jump every running animation to its end (used by tests, where software rendering is slow)
     finishTweens() { let guard = 0; while (tweens.length && guard++ < 20) { const list = tweens.splice(0); for (const tw of list) { tw.fn(1); tw.done?.(); } } },
+    // Drops every pending animation without running it, so a hard reset (practice.js reset()) can't
+    // later be silently overwritten by a stale tween from before the reset finishing and snapping a
+    // part back to whatever position it was animating toward.
+    clearTweens() { tweens.length = 0; },
     tween(dur, fn, done) { tweens.push({ t: 0, dur, fn, done }); },
     onTick(fn) { ticks.push(fn); },
     resetView() { camera.position.copy(home.pos); controls.target.copy(home.target); controls.update(); },

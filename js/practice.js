@@ -2,7 +2,7 @@ import { createViewer } from './viewer.js';
 import { attachDrag, handPointer } from './interaction.js';
 import { attachCameraRig } from './camrig.js';
 import { icon } from './icons.js';
-import { PARTS, PART_IDS, STEPS, CORRIDOR, BOLT_COUNT, BOLT_STAR_ORDER, partName, stepIndexOf } from './data.js';
+import { PARTS, PART_IDS, STEPS, CORRIDOR, BOLT_COUNT, BOLT_STAR_ORDER, partName, stepIndexOf, onLessonChange } from './data.js';
 
 const $ = id => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -18,9 +18,13 @@ export function initPractice({ tracker, thumbs }) {
   const boltsDone = new Set(), rot = {}, aligned = {};
   let twist = 0, lastNotice = '';
 
+  // The fastened part is whichever part's step carries a fastener count (set by data.js from the
+  // document's own fastening instruction), not a fixed id -- a document with no bolt step at all has
+  // no fastened part, and Practice simply skips the bolt sub-task.
+  const fastenedId = () => { const s = STEPS[STEPS.length - 1]; return s && s.fastenerCount ? s.part : null; };
   const locked = id => placed.includes(id);
-  const boltsComplete = () => boltsDone.size === BOLT_COUNT;
-  const stepComplete = id => locked(id) && (id !== 'cover' || boltsComplete());
+  const boltsComplete = () => !BOLT_COUNT || boltsDone.size >= BOLT_COUNT;
+  const stepComplete = id => locked(id) && (id !== fastenedId() || boltsComplete());
   const stepsDone = () => PART_IDS.filter(stepComplete).length;
   const nextId = () => PART_IDS.find(id => !locked(id));
 
@@ -56,7 +60,7 @@ export function initPractice({ tracker, thumbs }) {
     const how = id => PARTS[id].entry ? ' Line it up with the dotted axis, then slide it in.' : ' Lower it onto the bench.';
     if (mode !== 'guided') $('hintBox').innerHTML = 'Independent mode: no hints. Your work is checked when you finish.';
     else if (nx) $('hintBox').innerHTML = `<b>Hint:</b> ${STEPS[stepIndexOf(nx)].text}${how(nx)}`;
-    else if (!boltsComplete()) $('hintBox').innerHTML = `<b>Hint:</b> Tighten bolt ${BOLT_STAR_ORDER[boltsDone.size] + 1} next (star pattern, ${boltsDone.size} of ${BOLT_COUNT} done).`;
+    else if (BOLT_COUNT && !boltsComplete()) $('hintBox').innerHTML = `<b>Hint:</b> Tighten bolt ${BOLT_STAR_ORDER[boltsDone.size] + 1} next (star pattern, ${boltsDone.size} of ${BOLT_COUNT} done).`;
     else $('hintBox').innerHTML = 'All steps complete. Choose “Finish practice”.';
     paintHighlights();
   }
@@ -103,7 +107,7 @@ export function initPractice({ tracker, thumbs }) {
   // ---------- Release: decide whether the part is seated
   function seat(id) {
     placed.push(id); if (selected === id) selected = null;
-    glide(id, PARTS[id].as, oriented(id) ? 0 : undefined, () => { if (id === 'cover') showBolts(); });
+    glide(id, PARTS[id].as, oriented(id) ? 0 : undefined, () => { if (id === fastenedId() && BOLT_COUNT) showBolts(); });
     if (oriented(id)) rot[id] = 0;
     toast(mode === 'guided' ? `Nice! ${partName(id)} aligned correctly.` : `${partName(id)} fitted.`);
     paintUI();
@@ -136,21 +140,48 @@ export function initPractice({ tracker, thumbs }) {
   }
 
   // ---------- Bolts (screwing the cover on in a star pattern, the way a real technician would so the
-  // cover seats evenly instead of tilting against the bearing if one side is pulled down first)
+  // cover seats evenly instead of tilting against the bearing if one side is pulled down first).
+  // A bolt is tightened in several increments (TURNS_TO_TIGHTEN "clicks"), not snapped fully tight in
+  // one click, so the hand-gesture screwing motion (repeated wrist twists, see interaction.js) reads
+  // as actually turning a screwdriver rather than a single tap.
+  const TURNS_TO_TIGHTEN = 3;
+  const boltTurns = {};
   let starBreaks = 0;
-  function showBolts() { viewer.showBolts(true); toast('Cover fitted. Now tighten the six bolts in a star pattern (opposite corners first).', 'info'); paintUI(); }
-  function screw(i) {
-    if (boltsDone.has(i) || !locked('cover')) return;
-    if (mode === 'guided') {
+  function showBolts() { viewer.showBolts(true); toast(`${partName(fastenedId())} fitted. Now tighten the ${BOLT_COUNT} bolts in a star pattern (opposite corners first). Click repeatedly, or twist your open hand near a bolt to screw it in.`, 'info'); paintUI(); }
+  // `dir` is +1/-1 for the hand-screwing gesture (each quarter turn of the wrist); click/keyboard
+  // calls pass +1 implicitly. A bolt only finishes once it has been turned in at least TURNS_TO_TIGHTEN
+  // times without being backed off below zero.
+  function screw(i, dir = 1) {
+    if (boltsDone.has(i) || !locked(fastenedId())) return;
+    if (mode === 'guided' && (boltTurns[i] || 0) === 0) {
       const nextStar = BOLT_STAR_ORDER[boltsDone.size];
       if (i !== nextStar) { hints++; starBreaks++; toast(`Tighten bolt ${nextStar + 1} next, not ${i + 1}. Go opposite-corner to opposite-corner (star pattern).`, 'bad'); return; }
-    } else if (!boltsDone.size || BOLT_STAR_ORDER[boltsDone.size] !== i) starBreaks++;
-    boltsDone.add(i);
-    viewer.tween(0.6, e => viewer.setBolt(i, e));
-    toast(boltsComplete() ? 'Cover secured. All six bolts tightened.' : `Bolt ${boltsDone.size} of ${BOLT_COUNT} tightened.`);
+    } else if (mode !== 'guided' && !boltTurns[i] && (!boltsDone.size || BOLT_STAR_ORDER[boltsDone.size] !== i)) starBreaks++;
+    const turns = Math.max(0, (boltTurns[i] || 0) + dir);
+    boltTurns[i] = turns;
+    viewer.tween(0.15, e => viewer.setBolt(i, Math.min(1, turns / TURNS_TO_TIGHTEN - (1 - e) * (dir > 0 ? 1 : -1) / TURNS_TO_TIGHTEN)));
+    if (turns >= TURNS_TO_TIGHTEN) {
+      boltsDone.add(i);
+      toast(boltsComplete() ? `${partName(fastenedId())} secured. All ${BOLT_COUNT} bolts tightened.` : `Bolt ${boltsDone.size} of ${BOLT_COUNT} tightened.`);
+    } else toast(`Bolt ${i + 1}: ${turns} of ${TURNS_TO_TIGHTEN} turns.`, 'info');
     paintUI();
   }
-  const pickBolt = (ndc, tol) => { if (!locked('cover')) return false; const i = viewer.pickBolt(ndc, tol || 0.05, k => !boltsDone.has(k)); if (i === null || i === undefined) return false; screw(i); return true; };
+  const pickBolt = (ndc, tol) => { if (!fastenedId() || !locked(fastenedId())) return false; const i = viewer.pickBolt(ndc, tol || 0.05, k => !boltsDone.has(k)); if (i === null || i === undefined) return false; screw(i, 1); return true; };
+  // The screwing hand gesture: each quarter-turn of the wrist near an unfastened bolt calls this with
+  // dir = +1 (tightening) or -1 (the wrist twisted the other way, backing it off a little).
+  const onScrew = (ndc, tol, dir) => { const i = viewer.pickBolt(ndc, tol || 0.1, k => !boltsDone.has(k)); if (i !== null && i !== undefined) screw(i, dir); };
+  // The push gesture: pressing a flat open hand toward an aligned sliding part nudges it further
+  // down its axis, the way pressing a bearing or retaining ring home with the flat of your hand would.
+  const PUSH_STEP = 0.35;
+  const onPush = (ndc, tol) => {
+    const id = selected && !locked(selected) ? selected : (drag.grabbed || viewer.pickNear(ndc, tol || 0.12, pid => !locked(pid)));
+    if (!id || !PARTS[id].entry) return;
+    const c = PARTS[id], pos = viewer.parts.get(id).position.clone();
+    pos.x += c.entry * -PUSH_STEP;                        // one push step closer to the seat
+    constrain(id, pos);
+    viewer.setPart(id, pos);
+    if (!drag.grabbed) attemptPlace(id, viewer.parts.get(id).position.clone());
+  };
 
   // ---------- Dragging (mouse and hand share this)
   // Wrist twist turns the held part live (2 degrees of part per degree of wrist) and snaps to a half turn on release.
@@ -174,7 +205,8 @@ export function initPractice({ tracker, thumbs }) {
 
   function reset() {
     placed = []; mistakes = []; hints = 0; selected = null; hover = null; twist = 0; lastNotice = ''; starBreaks = 0;
-    boltsDone.clear(); viewer.showBolts(false); viewer.setGuide(0);
+    boltsDone.clear(); for (const k of Object.keys(boltTurns)) delete boltTurns[k]; viewer.showBolts(false); viewer.setGuide(0);
+    viewer.clearTweens();            // drop any in-flight glide animation so it can't later snap a part back
     for (const id of PART_IDS) { rot[id] = PARTS[id].rot0; aligned[id] = false; viewer.setPart(id, PARTS[id].pr, PARTS[id].rot0); }
     $('resultCard').hidden = true; paintUI();
   }
@@ -186,8 +218,9 @@ export function initPractice({ tracker, thumbs }) {
     const orderErr = placed.filter((id, i) => id !== PART_IDS[i]);
     const orientErr = placed.filter(id => !oriented(id));
     const blocked = mistakes.filter(m => m.type === 'blocked');
-    const unsecured = locked('cover') && !boltsComplete();
-    const starOff = locked('cover') && boltsComplete() && starBreaks > 0;
+    const fId = fastenedId();
+    const unsecured = BOLT_COUNT > 0 && locked(fId) && !boltsComplete();
+    const starOff = BOLT_COUNT > 0 && locked(fId) && boltsComplete() && starBreaks > 0;
     const li = (arr, f) => arr.length ? `<ul>${arr.map(f).join('')}</ul>` : '';
     const ref = id => `<a href="#">${STEPS[stepIndexOf(id)].src}</a>`;
     const ok = !missing.length && !orderErr.length && !orientErr.length && !unsecured && !starOff;
@@ -195,8 +228,8 @@ export function initPractice({ tracker, thumbs }) {
     $('resultCard').innerHTML = `<b class="${ok ? 'pass' : 'fail'}">${ok ? icon('check', { size: 15 }) + 'Procedure completed correctly' : 'Needs another attempt'}</b>
       <p>${stepsDone()} of ${PART_IDS.length} steps complete · ${hints} hint${hints === 1 ? '' : 's'} given</p>
       ${li(missing, id => `<li>Missing: ${partName(id)} (${ref(id)})</li>`)}
-      ${unsecured ? `<ul><li>Cover not secured: ${boltsDone.size} of ${BOLT_COUNT} bolts tightened (${ref('cover')})</li></ul>` : ''}
-      ${starOff ? `<ul><li>Bolts were not tightened in the star pattern (${ref('cover')})</li></ul>` : ''}
+      ${unsecured ? `<ul><li>${partName(fId)} not secured: ${boltsDone.size} of ${BOLT_COUNT} bolts tightened (${ref(fId)})</li></ul>` : ''}
+      ${starOff ? `<ul><li>Bolts were not tightened in the star pattern (${ref(fId)})</li></ul>` : ''}
       ${li(orderErr, id => `<li>Out of order: ${partName(id)} should be step ${stepIndexOf(id) + 1} (${ref(id)})</li>`)}
       ${li(orientErr, id => `<li>Wrong orientation: ${partName(id)} (${ref(id)})</li>`)}
       ${li(blocked, m => `<li>Tried to fit the ${partName(m.part)} while the ${partName(m.by)} was in the way</li>`)}
@@ -206,7 +239,7 @@ export function initPractice({ tracker, thumbs }) {
   // ---------- Mode toggles
   $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.v; [...$('modeSeg').children].forEach(x => x.classList.toggle('active', x === b)); paintUI(); };
   $('ctlSeg').onclick = e => { const b = e.target.closest('button'); if (b) setControl(b.dataset.v); };
-  const onHand = handPointer(drag, { cursorEl: $('pCursor'), chipEl: $('pChip'), onTwist, onOrbit, nameOf: partName });
+  const onHand = handPointer(drag, { cursorEl: $('pCursor'), chipEl: $('pChip'), onTwist, onOrbit, onScrew, onPush, nameOf: partName });
   async function setControl(v) {
     [...$('ctlSeg').children].forEach(x => x.classList.toggle('active', x.dataset.v === v));
     if (v === 'mouse') { stopCam(); return; }
@@ -233,13 +266,15 @@ export function initPractice({ tracker, thumbs }) {
     }
     else if (selected && (e.key === 'r' || e.key === 'R')) rotate(selected);
     else if (selected && e.key === 'Enter') attemptPlace(selected, viewer.parts.get(selected).position.clone());
-    else if (/^[1-6]$/.test(e.key) && locked('cover')) screw(+e.key - 1);          // keyboard: tighten bolt 1-6
+    else if (/^[1-9]$/.test(e.key) && +e.key <= BOLT_COUNT && locked(fastenedId())) screw(+e.key - 1);   // keyboard: tighten bolt 1-9
   });
 
+  onLessonChange(reset);          // a new document: rebuild bench state for the new part set
+
   if (location.search.includes('test')) window.__practice = {
-    viewer, drag, onHand, rot, rotate, reset, attemptPlace, select, PARTS, screw,
+    viewer, drag, onHand, rot, rotate, reset, attemptPlace, select, PARTS, screw, onScrew, onPush,
     setMode: m => { mode = m; paintUI(); },
-    state: () => ({ placed: [...placed], mistakes: [...mistakes], hints, selected, mode, bolts: boltsDone.size, starBreaks }),
+    state: () => ({ placed: [...placed], mistakes: [...mistakes], hints, selected, mode, bolts: boltsDone.size, starBreaks, boltTurns: { ...boltTurns } }),
   };
   reset();
   return { enter() { active = true; paintUI(); }, leave() { active = false; stopCam(); } };

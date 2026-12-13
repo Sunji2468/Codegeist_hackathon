@@ -19,16 +19,34 @@ function getLandmarker(numHands = 1) {
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Classifies one frame of 21 landmarks. Pure function so it can be unit tested.
+//
+// Gesture vocabulary, beyond the original point/pinch/move/twist/open set, so handling a real part
+// does not boil down to one tiny two-finger pinch for everything:
+//   pinch  thumb+index close together, the rest of the hand can be in any shape -- grabs a small part
+//          (key, retaining ring, bolt) the way you would pick up something delicate
+//   fist   all four fingers curled in -- grabs a larger part (housing, cover) the way you would
+//          actually pick up something that needs a full-hand grip, not a fingertip pinch
+//   point  only the index finger extended -- selects/highlights without grabbing
+//   open   every finger extended -- releases whatever is held
+//   push   an open hand held flat, measured by how large the hand's bounding span is versus its
+//          resting size -- simulates pressing a part in with the flat of the hand (a bearing, a
+//          retaining ring), distinct from carrying it by a pinch
 export function analyze(pts, wasPinching = false) {
   const size = dist(pts[0], pts[9]) || 1, ratio = dist(pts[4], pts[8]) / size;
   const pinch = wasPinching ? ratio < 0.5 : ratio < 0.32;               // hysteresis stops flicker at the threshold
   const ext = (tip, pip) => dist(pts[tip], pts[0]) > dist(pts[pip], pts[0]) * 1.08;
+  const curl = (tip, pip) => dist(pts[tip], pts[0]) < dist(pts[pip], pts[0]) * 0.92;
   const [i, m, r, p] = [ext(8, 6), ext(12, 10), ext(16, 14), ext(20, 18)];
-  const gesture = pinch ? 'pinch' : (i && !m && !r && !p) ? 'point' : (i && m && r && p) ? 'open' : 'other';
+  const [ci, cm, cr, cp] = [curl(8, 6), curl(12, 10), curl(16, 14), curl(20, 18)];
+  const fist = !pinch && ci && cm && cr && cp;
+  // Hand "span" (fingertip spread relative to palm size) stands in for how flat/open the hand is held
+  // toward the camera -- a push gesture is an open hand held wide and roughly still, not swinging.
+  const span = (dist(pts[8], pts[20]) + dist(pts[4], pts[20])) / (2 * size);
+  const gesture = pinch ? 'pinch' : fist ? 'fist' : (i && !m && !r && !p) ? 'point' : (i && m && r && p) ? 'open' : 'other';
   return {
-    pinch, gesture, ratio,
-    x: pinch ? (pts[4].x + pts[8].x) / 2 : pts[8].x,
-    y: pinch ? (pts[4].y + pts[8].y) / 2 : pts[8].y,
+    pinch, fist, gesture, ratio, span,
+    x: pinch || fist ? (pts[4].x + pts[8].x + pts[0].x) / 3 : pts[8].x,
+    y: pinch || fist ? (pts[4].y + pts[8].y + pts[0].y) / 3 : pts[8].y,
     angle: Math.atan2(pts[9].y - pts[0].y, -(pts[9].x - pts[0].x)),     // wrist direction, mirrored like the preview
   };
 }
@@ -49,7 +67,7 @@ export class HandTracker {
     try { lm = await getLandmarker(twoHands ? 2 : 1); } catch (e) { this.stop(); throw e; }
     this.running = true;
     const ctx = overlay.getContext('2d');
-    let lastT = -1, pinching = false, ang = 0, prevSecX = null, prevT = null;
+    let lastT = -1, grabbing = false, ang = 0, prevSecX = null, prevT = null;
     const fx = new OneEuro(), fy = new OneEuro(), fa = new OneEuro(1.0, 2, 0.5), fsx = new OneEuro(0.6, 2, 0.4);
     const draw = pts => {
       ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 3; ctx.fillStyle = '#ffffff';
@@ -68,29 +86,32 @@ export class HandTracker {
       hands.forEach(draw);
       const t = performance.now() / 1000;
 
-      // Pick the primary hand: whichever hand is currently pinching, or was pinching last frame
-      // (so a grab is not dropped mid-frame if two hands momentarily both look "open"), else hand 0.
+      // Pick the primary hand: whichever hand is currently grabbing (pinch or fist), or was grabbing
+      // last frame (so a grab is not dropped mid-frame if two hands momentarily both look "open"),
+      // else hand 0.
       let idx = 0;
       if (hands.length > 1) {
-        const analyses = hands.map(h => analyze(h, pinching));
-        idx = analyses.findIndex(a => a.pinch);
-        if (idx < 0) idx = pinching ? 0 : 0;
+        const analyses = hands.map(h => analyze(h, grabbing));
+        idx = analyses.findIndex(a => a.pinch || a.fist);
+        if (idx < 0) idx = 0;
       }
       const pts = hands[idx];
-      const a = analyze(pts, pinching); pinching = a.pinch;
+      const a = analyze(pts, grabbing); grabbing = a.pinch || a.fist;
       if (fa.t !== null) a.angle = ang + Math.atan2(Math.sin(a.angle - ang), Math.cos(a.angle - ang));
       ang = fa.filter(a.angle, t);
-      const primary = { cx: 1 - fx.filter(a.x, t), cy: fy.filter(a.y, t), pinch: a.pinch, gesture: a.gesture, angle: ang };
+      const primary = { cx: 1 - fx.filter(a.x, t), cy: fy.filter(a.y, t), pinch: a.pinch, fist: a.fist, grab: a.pinch || a.fist, gesture: a.gesture, angle: ang, span: a.span };
 
       // Second hand: only matters when it's a genuinely different hand and the primary hand isn't
       // mid-grab. Its wrist x position (mirrored, like the preview) drives an orbit rate, so moving it
       // left/right -- a wave -- turns the camera, without needing it to pinch anything.
       let secondary = null;
-      if (hands.length > 1 && !pinching) {
+      if (hands.length > 1 && !grabbing) {
         const secIdx = idx === 0 ? 1 : 0;
-        const secX = 1 - fsx.filter(hands[secIdx][0].x, t);
+        const secPts = hands[secIdx];
+        const secA = analyze(secPts, false);
+        const secX = 1 - fsx.filter(secA.x, t);
         const vx = (prevSecX !== null && prevT !== null) ? (secX - prevSecX) / Math.max(t - prevT, 1 / 60) : 0;
-        secondary = { x: secX, vx };
+        secondary = { x: secX, vx, pinch: secA.pinch, fist: secA.fist, gesture: secA.gesture };
         prevSecX = secX; prevT = t;
       } else { prevSecX = null; prevT = null; }
 

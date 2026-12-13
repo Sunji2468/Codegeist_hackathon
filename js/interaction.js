@@ -59,34 +59,44 @@ export function attachDrag(viewer, { canDrag = () => true, onTap, onGrab, onMove
   return { down, move, up, cancel, get grabbed() { return grabbed; } };
 }
 
-// Converts hand-tracking frames into down/move/up calls.
-// Pinch = grab, open hand = release, wrist twist = rotate. If tracking drops, the held part is frozen for
-// `graceMs`; if the hand comes back still pinching, the grab resumes, otherwise the part is let go in place.
-//
-// Rotation is accumulated frame-to-frame (each step unwrapped against the previous angle, not against a
-// fixed angle captured at grab time), so a wrist twist of more than 180 degrees keeps growing smoothly
-// instead of snapping backward once it crosses the +/-pi boundary. `onTwist` receives the running total
-// for the current grab (dead zone applied once, at the start, not re-subtracted every frame).
-// `onOrbit` receives a signed angular speed (radians/second) from a second hand waving left/right in
-// front of the camera. It is only invoked while the first hand is not pinching, so waving to look
-// around never fights with a part that is being carried.
-export function handPointer(drag, { cursorEl, chipEl, onTwist, onOrbit, nameOf = x => x, graceMs = 800, tolerance = 0.16, waveGain = 2.2, waveDead = 0.15, now = () => performance.now() }) {
-  let pinching = false, prevAngle = 0, accum = 0, lostAt = null;
+// Converts hand-tracking frames into down/move/up calls, covering a wider gesture vocabulary than a
+// single pinch so handling parts of different sizes feels like the real thing, not one tiny gesture
+// stretched over every task:
+//   pinch (thumb+index) or fist (whole hand closed) -- grab and carry a part. A fist is treated the
+//     same as a pinch for picking things up, the way you'd actually grip something bigger than a key
+//     or a bolt with your whole hand instead of two fingers.
+//   wrist twist while holding a part -- rotate it (unchanged from before).
+//   repeated wrist twisting while NOT holding anything, close to an unfastened bolt -- screws that
+//     bolt in a little more each full twist, the way turning a screwdriver actually tightens a screw
+//     incrementally rather than snapping it fully tight in one motion. See onScrew below.
+//   open hand held flat and pushed toward the camera (its visible span grows) while hovering a part
+//     that still needs pressing home -- simulates pressing a bearing/ring in with the flat of your
+//     hand. See onPush below.
+//   second-hand wave -- orbit the camera (unchanged from before).
+// If tracking drops, the held part is frozen for `graceMs`; if the hand comes back still grabbing, the
+// grab resumes, otherwise the part is let go in place.
+export function handPointer(drag, { cursorEl, chipEl, onTwist, onOrbit, onScrew, onPush, nameOf = x => x, graceMs = 800, tolerance = 0.16, waveGain = 2.2, waveDead = 0.15, now = () => performance.now() }) {
+  let grabbing = false, prevAngle = 0, accum = 0, lostAt = null;
+  let screwAngle = 0, screwAccum = 0, screwing = false;
+  let pushSpan0 = null, pushedAt = 0, openSince = 0;
   const DEAD = 0.15;                                   // radians of wrist movement ignored (hand tremor) before rotation starts
+  const SCREW_TURN = Math.PI / 2;                       // radians of wrist twist per quarter-turn "click" of a screwing gesture
+  const PUSH_GAIN = 2.4, PUSH_DEAD = 0.08;              // how much hand-span growth counts as a deliberate push
+  const PUSH_SETTLE_MS = 180;                           // how long the hand must already be open before a push can register
   return (f, sec) => {
     if (!f) {
-      if (!pinching) { cursorEl.hidden = true; chipEl.textContent = 'No hand detected'; return; }
+      if (!grabbing) { cursorEl.hidden = true; chipEl.textContent = 'No hand detected'; return; }
       if (lostAt === null) lostAt = now();
       if (now() - lostAt < graceMs) { chipEl.textContent = 'Tracking lost · holding part…'; return; }
-      pinching = false; lostAt = null; drag.cancel(); cursorEl.hidden = true;
+      grabbing = false; lostAt = null; drag.cancel(); cursorEl.hidden = true;
       chipEl.textContent = 'Tracking lost · part left in place'; return;
     }
     lostAt = null;
     cursorEl.hidden = false; cursorEl.style.left = f.cx * 100 + '%'; cursorEl.style.top = f.cy * 100 + '%';
-    cursorEl.classList.toggle('pinch', f.pinch);
+    cursorEl.classList.toggle('pinch', f.pinch); cursorEl.classList.toggle('fist', f.fist);
     const ndc = { x: f.cx * 2 - 1, y: -(f.cy * 2 - 1) };
-    if (f.pinch && !pinching) { pinching = true; prevAngle = f.angle; accum = 0; drag.down(ndc, { tolerance }); }
-    else if (f.pinch) {
+    if (f.grab && !grabbing) { grabbing = true; prevAngle = f.angle; accum = 0; drag.down(ndc, { tolerance }); }
+    else if (f.grab) {
       drag.move(ndc);
       if (drag.grabbed) {
         const step = Math.atan2(Math.sin(f.angle - prevAngle), Math.cos(f.angle - prevAngle));
@@ -96,16 +106,42 @@ export function handPointer(drag, { cursorEl, chipEl, onTwist, onOrbit, nameOf =
         accum += step;
         onTwist?.(drag.grabbed, Math.abs(accum) < DEAD ? 0 : accum - Math.sign(accum) * DEAD);
       }
-    } else if (pinching) { pinching = false; drag.up(); }
+    } else if (grabbing) { grabbing = false; drag.up(); }
     else drag.move(ndc, { tolerance });
 
+    // Screwing gesture: while the hand is open (not grabbing anything) and near a target, a sustained
+    // wrist twist of a quarter turn or more "clicks" the screw in once per quarter turn, repeatedly,
+    // the way a real screwdriver tightens a fastener in several turns rather than one snap.
+    if (!f.grab && onScrew) {
+      if (!screwing) { screwing = true; screwAngle = f.angle; screwAccum = 0; }
+      else {
+        const step = Math.atan2(Math.sin(f.angle - screwAngle), Math.cos(f.angle - screwAngle));
+        screwAngle = f.angle; screwAccum += step;
+        while (Math.abs(screwAccum) >= SCREW_TURN) { onScrew(ndc, tolerance, Math.sign(screwAccum)); screwAccum -= Math.sign(screwAccum) * SCREW_TURN; }
+      }
+    } else screwing = false;
+
+    // Push gesture: an open hand held roughly still for a moment, then its visible span grows as it
+    // is pushed flat toward the camera -- a deliberate push past the dead zone presses home whatever
+    // part is under the hand. Requires the hand to have been open for a short settle period first, so
+    // briefly passing through an open pose while reaching for something (normal hand motion before a
+    // pinch or fist) never fires a push by accident.
+    let pushed = false;
+    if (f.gesture === 'open' && onPush) {
+      if (pushSpan0 === null) { pushSpan0 = f.span; openSince = now(); }
+      const grow = f.span - pushSpan0, settled = now() - openSince > PUSH_SETTLE_MS;
+      if (settled && grow > PUSH_DEAD && now() - pushedAt > 220) { onPush(ndc, tolerance); pushedAt = now(); pushed = true; }
+    } else { pushSpan0 = null; openSince = 0; }
+
     let waving = false;
-    if (sec && !f.pinch) {
+    if (sec && !f.grab) {
       const v = Math.abs(sec.vx) < waveDead ? 0 : sec.vx - Math.sign(sec.vx) * waveDead;
       if (v !== 0) { onOrbit?.(-v * waveGain); waving = true; }
     }
     chipEl.textContent = waving ? 'Second hand · Orbiting view'
+      : pushed ? 'Push · Pressing part home'
       : f.pinch ? (drag.grabbed ? `Pinch · Grabbing ${nameOf(drag.grabbed)}` : 'Pinch')
-      : ({ point: 'Point · Select', open: 'Open hand · Released' }[f.gesture] || 'Hand detected');
+      : f.fist ? (drag.grabbed ? `Fist · Gripping ${nameOf(drag.grabbed)}` : 'Fist')
+      : ({ point: 'Point · Select', open: 'Open hand · Hold flat and push to press, or twist to screw' }[f.gesture] || 'Hand detected');
   };
 }

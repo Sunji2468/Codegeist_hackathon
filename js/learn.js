@@ -3,7 +3,7 @@ import { attachDrag } from './interaction.js';
 import { attachCameraRig } from './camrig.js';
 import { applyTime, stepAt, fmt } from './lesson.js';
 import { icon } from './icons.js';
-import { PARTS, PART_IDS, STEPS, STEP_DUR, TOTAL, stepIndexOf } from './data.js';
+import { PARTS, PART_IDS, STEPS, STEP_DUR, TOTAL, stepIndexOf, onLessonChange } from './data.js';
 
 const $ = id => document.getElementById(id);
 
@@ -14,8 +14,9 @@ export function initLearn({ lesson, thumbs }) {
   if (q.get('cam')) { const [x, y, z] = q.get('cam').split(',').map(Number); viewer.camera.position.set(x, y, z); viewer.controls.target.set(1.2, 0.3, 0); viewer.controls.update(); }
   let dirty = true, shownStep = -1, picked = null;
 
-  // Dots
-  $('stepDots').innerHTML = STEPS.map(() => '<i></i>').join('');
+  function rebuildDots() { $('stepDots').innerHTML = STEPS.map(() => '<i></i>').join(''); shownStep = -1; dirty = true; }
+  rebuildDots();
+  onLessonChange(() => { player.time = 0; player.playing = false; rebuildDots(); refreshPlay(); });
 
   function setTime(t) { player.time = Math.max(0, Math.min(TOTAL, t)); dirty = true; }
   function refreshPlay() { $('learnPlay').innerHTML = icon(player.playing ? 'pause' : 'play', { size: 16 }); }
